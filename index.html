@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schichtplan</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="theme-color" content="#111418">
+<meta name="claude:search" content="Schichtkalender-App für Wechselschicht: Schichtmuster einmal eingeben, die App zeigt Früh-, Spät- und Nachtschichten im Monatskalender mit Feiertagen, Statistik und Kalender-Export. Optional einblendbare PV-Ertragsprognose für die nächsten Tage mit den besten freien Sonnenstunden. Ähnlich einer Schichtplaner-App.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111418);--ink:light-dark(#14181f,#eef1f5);--mute:light-dark(#5d6672,#9aa4b1);--line:light-dark(#e3e7ec,#262c34);--panel:light-dark(#f3f5f8,#1a1f26);--F:#ffd43b;--S:#ff7b39;--N:#3b4b9c;--free:light-dark(#e9ecef,#2a3038);--U:#2fb380;--sun:#ffb000;--acc:#e8590c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+main{max-width:1000px;margin:0 auto;padding:16px}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;width:100%}
+.mute{color:var(--mute)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;margin-bottom:16px}
+.today{border-radius:16px;padding:18px 20px;color:#14181f;background:var(--free)}
+.today h1{font-size:44px}
+.today .lbl{font-weight:600;opacity:.8}
+.next{border-radius:16px;padding:14px 16px;background:var(--panel);display:grid;gap:6px;align-content:center}
+.next div{display:flex;justify-content:space-between;gap:8px}
+@media(max-width:620px){.top{grid-template-columns:minmax(0,1fr)}.today h1{font-size:36px}}
+</style>
+<section class="top">
+  <div class="today" id="today"><div class="lbl" id="todayLbl">Heute</div><h1 id="todayShift">&nbsp;</h1><div id="todayTime"></div></div>
+  <div class="next" id="next"></div>
+</section>
+
+<style>
+.calhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.calhead h2{font-size:32px}
+.calhead .nav{display:flex;gap:6px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.wd{font-size:13px;color:var(--mute);text-align:center;font-weight:600}
+.day{position:relative;border:0;border-radius:10px;min-height:64px;padding:4px 5px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;background:var(--free);color:var(--ink)}
+.day.out{opacity:.35}
+.day .n{font-size:13px;font-weight:600}
+.day .c{font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;line-height:1}
+.day.is-F,.day.is-S{color:#14181f}.day.is-N,.day.is-U{color:#fff}
+.day.is-F{background:var(--F)}.day.is-S{background:var(--S)}.day.is-N{background:var(--N)}.day.is-U{background:var(--U)}
+.day.now{box-shadow:0 0 0 3px var(--ink)}
+.day .hol{position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:#d6336c}
+.day .ov{position:absolute;bottom:4px;right:6px;font-size:11px;opacity:.8}
+.day .pv{font-size:11px;font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 4px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px}
+.stats div{background:var(--panel);border-radius:10px;padding:8px 10px}
+.stats b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:26px}
+@media(max-width:520px){.day{min-height:52px}.day .c{font-size:18px}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<section>
+  <div class="calhead">
+    <h2 id="monthTitle">&nbsp;</h2>
+    <div class="nav"><button id="prev" aria-label="Vorheriger Monat">‹</button><button id="todayBtn">Heute</button><button id="nextM" aria-label="Nächster Monat">›</button></div>
+  </div>
+  <div class="grid" id="cal"></div>
+  <div class="legend"><span><i style="background:var(--F)"></i>Früh</span><span><i style="background:var(--S)"></i>Spät</span><span><i style="background:var(--N)"></i>Nacht</span><span><i style="background:var(--U)"></i>Urlaub</span><span><i style="background:#d6336c;border-radius:50%"></i>Feiertag (Bayern)</span><span>✎ = geändert · Tag antippen zum Ändern</span></div>
+  <div class="stats" id="stats"></div>
+</section>
+
+<style>
+.editor{position:fixed;inset:auto 0 0 0;background:var(--bg);border-top:1px solid var(--line);box-shadow:0 -8px 30px rgba(0,0,0,.2);padding:16px;z-index:10}
+.editor[hidden]{display:none}
+.editor .in{max-width:1000px;margin:0 auto}
+.editor .opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.editor .opts button.sel{outline:3px solid var(--ink)}
+</style>
+<div class="editor" id="editor" hidden><div class="in">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 id="edTitle" style="font-size:24px">&nbsp;</h3><button id="edClose">Schließen</button></div>
+  <div class="opts" id="edOpts"></div>
+  <p class="small mute" id="edHol" style="margin:8px 0 0"></p>
+</div></div>
+
+<style>
+.pvsec{margin-top:28px;border-top:6px solid var(--sun);padding-top:14px}
+.pvsec h2{font-size:32px}
+.pvhead{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.pvsum{font-size:15px}
+.pvrow{display:grid;grid-template-columns:86px 34px minmax(0,1fr) 72px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-top:0;border-radius:0;width:100%;text-align:left;min-height:56px}
+.pvrow.sel{background:var(--panel)}
+.badge{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:18px;background:var(--free)}
+.bar{height:14px;border-radius:7px;background:var(--panel);overflow:hidden}
+.bar span{display:block;height:100%;background:var(--sun);border-radius:7px}
+.win{grid-column:2 / -1;font-size:13px;color:var(--mute);margin-top:-4px}
+.kwh{text-align:right;font-weight:700;white-space:nowrap}
+.hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;align-items:end;height:140px;margin-top:14px;padding:6px;background:var(--panel);border-radius:12px}
+.hours div{position:relative;height:100%;display:flex;align-items:flex-end;border-radius:3px}
+.hours div.busy{background:repeating-linear-gradient(45deg,transparent 0 4px,light-dark(#d5dae0,#30363f) 4px 6px)}
+.hours span{display:block;width:100%;background:var(--sun);border-radius:3px 3px 0 0}
+.hours div.busy span{background:light-dark(#c9a24a,#8a7133)}
+.hlab{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;padding:0 6px;font-size:11px;color:var(--mute)}
+.hlab span{text-align:center}
+@media(max-width:520px){.pvrow{grid-template-columns:62px 34px minmax(0,1fr) 74px}.hlab span:nth-child(odd){visibility:hidden}}
+</style>
+<section class="pvsec" id="pvsec" hidden>
+  <div class="pvhead"><h2>Sonnenstrom, nächste 7 Tage</h2><div class="pvsum mute" id="pvMeta"></div></div>
+  <p class="small mute" id="pvStatus" style="margin:6px 0"></p>
+  <div id="pvList"></div>
+  <div id="pvDetail"></div>
+  <p class="small mute">Schätzung aus der Einstrahlungsprognose von Open-Meteo (DWD-Modelle) × Anlagenleistung × Systemfaktor. Schraffiert = in der Arbeit. „Frei + Sonne“ = längstes Zeitfenster außerhalb der Schicht mit nennenswertem Ertrag, z. B. für Waschmaschine oder Auto laden.</p>
+</section>
+
+<style>
+details.set{margin-top:28px;border:1px solid var(--line);border-radius:14px;padding:4px 14px}
+details.set summary{min-height:48px;display:flex;align-items:center;font-weight:700;font-size:18px;cursor:pointer}
+.fs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin:8px 0 16px}
+.fs label{display:grid;gap:4px;font-size:14px;font-weight:600}
+.chk{display:flex!important;align-items:center;gap:10px;grid-template-columns:none}
+.chk input{width:22px;height:22px;min-height:0}
+.hint{font-weight:400;font-size:13px;color:var(--mute);line-height:1.35}
+.res button{display:block;width:100%;text-align:left;margin-top:4px}
+h3.sub{font-size:20px;margin-top:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:inherit}
+</style>
+<details class="set" id="settings">
+  <summary>Einstellungen</summary>
+  <h3 class="sub">Schichtmuster</h3>
+  <div class="fs">
+    <label>Vorlage<select id="preset">
+      <option value="">– eigene –</option>
+      <option value="FFSSNN----">2 Früh, 2 Spät, 2 Nacht, 4 frei</option>
+      <option value="FFFFF--SSSSS--">Früh/Spät im Wochenwechsel</option>
+      <option value="FFFFF--SSSSS--NNNNN--">3-Schicht im Wochenwechsel</option>
+      <option value="FFSSNN--">2-2-2-2 (Kontischicht)</option>
+    </select></label>
+    <label>Muster (F, S, N, - = frei)<input id="pattern" autocomplete="off" spellcheck="false"><span class="hint">Ein Buchstabe pro Tag, bis sich der Plan wiederholt. Beispiel: FFSSNN---- = 2 Früh, 2 Spät, 2 Nacht, 4 frei.</span></label>
+    <label>Erster Tag des Musters<input type="date" id="start"><span class="hint">Ein Tag, an dem der erste Buchstabe des Musters gilt, z. B. die erste Frühschicht eines Durchgangs.</span></label>
+  </div>
+  <p class="small mute" id="patPrev" style="margin-top:-8px"></p>
+  <div class="fs">
+    <label>Früh von<input type="time" id="F0"></label><label>Früh bis<input type="time" id="F1"></label>
+    <label>Spät von<input type="time" id="S0"></label><label>Spät bis<input type="time" id="S1"></label>
+    <label>Nacht von<input type="time" id="N0"></label><label>Nacht bis<input type="time" id="N1"></label>
+  </div>
+  <div class="fs"><label class="chk"><input type="checkbox" id="hol"> Feiertage Bayern anzeigen</label></div>
+
+  <h3 class="sub">PV-Anlage</h3>
+  <div class="fs"><label class="chk"><input type="checkbox" id="showPV"> PV-Ertragsansicht anzeigen</label></div>
+  <div id="pvSet">
+    <div class="fs">
+      <label>Ort suchen<input id="place" placeholder="z. B. Neumarkt" autocomplete="off"></label>
+      <div class="row" style="align-self:end"><button id="find">Suchen</button><button id="geo">Mein Standort</button></div>
+    </div>
+    <div class="res" id="res"></div>
+    <p class="small" id="loc"></p>
+    <div class="fs">
+      <label>Leistung (kWp)<input type="number" id="kwp" step="0.1" min="0.1"><span class="hint">Steht im Anlagenpass oder in der Wechselrichter-App (Spitzenleistung aller Module zusammen).</span></label>
+      <label>Dachneigung (°)<input type="number" id="tilt" step="1" min="0" max="90"><span class="hint">0° = flach, 90° = senkrecht. Normale Satteldächer haben meist 30–45°.</span></label>
+      <label>Ausrichtung<select id="az">
+        <option value="0">Süd</option><option value="-45">Südost</option><option value="45">Südwest</option>
+        <option value="-90">Ost</option><option value="90">West</option><option value="ew">Ost-West (halb/halb)</option>
+      </select><span class="hint">In welche Himmelsrichtung die Module zeigen. Module auf beiden Dachseiten: Ost-West.</span></label>
+      <label>Systemfaktor (0,7–0,9)<input type="number" id="pr" step="0.01" min="0.5" max="1"><span class="hint">Anteil, der nach Verlusten (Wärme, Wechselrichter, Kabel, Schmutz) übrig bleibt. Neue Anlage: 0,85, ältere oder teils verschattet: 0,75–0,8. Zeigt die App dauerhaft zu viel an, Wert senken, bei zu wenig erhöhen.</span></label>
+    </div>
+  </div>
+
+  <h3 class="sub">In den Handykalender</h3>
+  <p class="small mute" style="margin:4px 0 8px">Erzeugt eine .ics-Datei mit allen Schichten der nächsten 12 Monate.</p>
+  <div class="row" style="margin-bottom:8px"><button id="ics">Kalenderdatei laden</button><button id="icsCopy">Inhalt kopieren</button></div>
+  <p class="small mute" id="icsMsg"></p>
+  <div class="row" style="margin:8px 0 14px"><button id="reset">Alles zurücksetzen</button></div>
+</details>
+<p class="small mute" style="margin-top:16px">Voreingestellt sind ein Beispielmuster und eine Beispielanlage (Neumarkt i.d.OPf., 9,9 kWp). Bitte in den Einstellungen anpassen.</p>
+</main>
+
+<script>
+{
+const DEF={pattern:"FFSSNN----",start:"2026-12-21",times:{F:["06:00","14:00"],S:["14:00","22:00"],N:["22:00","06:00"]},ov:{},hol:true,showPV:true,pv:{name:"Neumarkt i.d.OPf.",lat:49.2797,lon:11.4597,kwp:9.9,tilt:30,az:"0",pr:0.85}};
+const KEY="schichtplan-v1";
+let st;
+try{st=JSON.parse(localStorage.getItem(KEY))||null}catch(e){st=null}
+st=Object.assign(structuredClone(DEF),st||{});
+st.times=Object.assign(structuredClone(DEF.times),st.times);st.pv=Object.assign(structuredClone(DEF.pv),st.pv);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+
+const NAMES={F:"Frühschicht",S:"Spätschicht",N:"Nachtschicht","-":"Frei",U:"Urlaub"};
+const SHORT={F:"F",S:"S",N:"N","-":"",U:"U"};
+const BG={F:"var(--F)",S:"var(--S)",N:"var(--N)","-":"var(--free)",U:"var(--U)"};
+const MON=["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+const WD=["Mo","Di","Mi","Do","Fr","Sa","So"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const pad=n=>String(n).padStart(2,"0");
+const key=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const parse=k=>{const[y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d)};
+const addD=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const dayNo=d=>Math.round(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5);
+const today=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
+const fmt=d=>WD[(d.getDay()+6)%7]+" "+d.getDate()+"."+(d.getMonth()+1)+".";
+
+const planned=d=>{const p=st.pattern||"-";const i=((dayNo(d)-dayNo(parse(st.start)))%p.length+p.length)%p.length;return p[i]};
+const shift=d=>st.ov[key(d)]||planned(d);
+const toH=t=>{const[h,m]=t.split(":").map(Number);return h+m/60};
+const dur=c=>{const t=st.times[c];if(!t)return 0;let a=toH(t[0]),b=toH(t[1]);if(b<=a)b+=24;return b-a};
+
+// Feiertage Bayern
+const holCache={};
+function holidays(y){
+  if(holCache[y])return holCache[y];
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=(h+l-7*m+114)%31+1;
+  const E=new Date(y,mo-1,da),r={};
+  const add=(dt,n)=>r[key(dt)]=n;
+  add(new Date(y,0,1),"Neujahr");add(new Date(y,0,6),"Heilige Drei Könige");add(addD(E,-2),"Karfreitag");add(addD(E,1),"Ostermontag");
+  add(new Date(y,4,1),"Tag der Arbeit");add(addD(E,39),"Christi Himmelfahrt");add(addD(E,50),"Pfingstmontag");add(addD(E,60),"Fronleichnam");
+  add(new Date(y,7,15),"Mariä Himmelfahrt");add(new Date(y,9,3),"Tag der Deutschen Einheit");add(new Date(y,10,1),"Allerheiligen");
+  add(new Date(y,11,25),"1. Weihnachtstag");add(new Date(y,11,26),"2. Weihnachtstag");
+  return holCache[y]=r;
+}
+const hol=d=>st.hol?holidays(d.getFullYear())[key(d)]:null;
+
+// Heute / Nächste
+function renderTop(){
+  const t=today(),c=shift(t),tm=st.times[c];
+  const box=$("today");box.style.background=BG[c];box.style.color=(c==="N"||c==="U")?"#fff":"#14181f";
+  $("todayLbl").textContent="Heute, "+fmt(t)+(hol(t)?" · "+hol(t):"");
+  $("todayShift").textContent=NAMES[c];
+  $("todayTime").textContent=tm?tm[0]+" – "+tm[1]+" Uhr":"Kein Dienst";
+  const rows=[];
+  const tm1=addD(t,1),c1=shift(tm1);
+  rows.push(["Morgen",NAMES[c1]+(st.times[c1]?" ("+st.times[c1][0]+")":"")]);
+  let nf=null;for(let i=1;i<120;i++){const d=addD(t,i);if(shift(d)==="-"||shift(d)==="U"){nf=d;break}}
+  rows.push(["Nächster freier Tag",nf?fmt(nf)+" (in "+(dayNo(nf)-dayNo(t))+" T.)":"–"]);
+  let nn=null;for(let i=0;i<120;i++){const d=addD(t,i);if(shift(d)==="N"){nn=d;break}}
+  rows.push(["Nächste Nachtschicht",nn?fmt(nn):"–"]);
+  let fw=null;for(let i=0;i<200;i++){const d=addD(t,i);if(d.getDay()===6&&["-","U"].includes(shift(d))&&["-","U"].includes(shift(addD(d,1)))){fw=d;break}}
+  rows.push(["Nächstes freies Wochenende",fw?fmt(fw):"–"]);
+  $("next").innerHTML=rows.map(r=>`<div><span class="mute">${r[0]}</span><b>${esc(r[1])}</b></div>`).join("");
+}
+
+// Kalender
+let view=new Date(today().getFullYear(),today().getMonth(),1);
+function renderCal(){
+  $("monthTitle").textContent=MON[view.getMonth()]+" "+view.getFullYear();
+  const first=addD(view,-((view.getDay()+6)%7)),tk=key(today());
+  let h=WD.map(w=>`<div class="wd">${w}</div>`).join("");
+  const cnt={F:0,S:0,N:0,"-":0,U:0};let hrs=0;
+  for(let i=0;i<42;i++){
+    const d=addD(first,i),k=key(d),c=shift(d),out=d.getMonth()!==view.getMonth();
+    if(i===35&&out)break;
+    if(!out){cnt[c]++;hrs+=dur(c)}
+    const pv=st.showPV&&fc&&fc.days[k]!=null?`<span class="pv">☀ ${fc.days[k].toFixed(0)} kWh</span>`:"";
+    h+=`<button class="day is-${c==="-"?"x":c}${out?" out":""}${k===tk?" now":""}" data-k="${k}" aria-label="${d.getDate()}. ${NAMES[c]}${hol(d)?", "+hol(d):""}">
+      <span class="n">${d.getDate()}</span><span class="c">${SHORT[c]}</span>${pv}${hol(d)?'<span class="hol"></span>':""}${st.ov[k]?'<span class="ov">✎</span>':""}</button>`;
+  }
+  $("cal").innerHTML=h;
+  $("stats").innerHTML=[["Früh",cnt.F],["Spät",cnt.S],["Nacht",cnt.N],["Frei",cnt["-"]+cnt.U],["Std.",Math.round(hrs)]].map(s=>`<div><span class="small mute">${s[0]}</span><b>${s[1]}</b></div>`).join("");
+}
+
+// Editor
+let edK=null;
+function openEd(k){
+  edK=k;const d=parse(k),p=planned(d),cur=st.ov[k];
+  $("edTitle").textContent=fmt(d)+" "+d.getFullYear();
+  const opts=[["",`Laut Plan (${NAMES[p]})`],["F",NAMES.F],["S",NAMES.S],["N",NAMES.N],["-","Frei"],["U","Urlaub"]];
+  $("edOpts").innerHTML=opts.map(o=>`<button data-v="${o[0]}" class="${(cur||"")===o[0]?"sel":""}" style="${o[0]?"border-left:8px solid "+BG[o[0]]:""}">${o[1]}</button>`).join("");
+  $("edHol").textContent=hol(d)?"Feiertag: "+hol(d):"";
+  $("editor").hidden=false;
+}
+$("cal").addEventListener("click",e=>{const b=e.target.closest(".day");if(b)openEd(b.dataset.k)});
+$("edOpts").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const v=b.dataset.v;if(v&&v!==planned(parse(edK)))st.ov[edK]=v;else delete st.ov[edK];save();$("editor").hidden=true;renderAll()});
+$("edClose").onclick=()=>$("editor").hidden=true;
+addEventListener("keydown",e=>{if(e.key==="Escape")$("editor").hidden=true});
+$("prev").onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);renderCal()};
+$("nextM").onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);renderCal()};
+$("todayBtn").onclick=()=>{view=new Date(today().getFullYear(),today().getMonth(),1);renderCal()};
+
+// Arbeitsstunden eines Tages (inkl. Nachtschicht vom Vortag)
+function busy(d){
+  const s=new Set(),mark=(c,from)=>{const t=st.times[c];if(!t)return;let a=toH(t[0]),b=toH(t[1]);if(b<=a)b+=24;for(let h=Math.floor(a);h<Math.ceil(b);h++){const x=h-from;if(x>=0&&x<24)s.add(x)}};
+  mark(shift(d),0);mark(shift(addD(d,-1)),-24);return s;
+}
+
+// PV
+let fc=null,selDay=null;
+try{fc=JSON.parse(localStorage.getItem(KEY+"-fc"))}catch(e){}
+const pvSig=()=>[st.pv.lat,st.pv.lon,st.pv.tilt,st.pv.az].join("|");
+async function gti(az){
+  const p=st.pv,u=`https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&hourly=global_tilted_irradiance&tilt=${p.tilt}&azimuth=${az}&timezone=Europe%2FBerlin&forecast_days=7`;
+  const r=await fetch(u);if(!r.ok)throw new Error("HTTP "+r.status);const j=await r.json();return j.hourly;
+}
+async function loadPV(force){
+  if(!st.showPV)return;
+  if(!force&&fc&&fc.sig===pvSig()&&Date.now()-fc.at<3600e3){renderPV();return}
+  $("pvStatus").textContent="Lade Wetterprognose …";
+  try{
+    let h;
+    if(st.pv.az==="ew"){const[a,b]=await Promise.all([gti(-90),gti(90)]);h={time:a.time,g:a.global_tilted_irradiance.map((v,i)=>((v||0)+(b.global_tilted_irradiance[i]||0))/2)}}
+    else{const a=await gti(st.pv.az);h={time:a.time,g:a.global_tilted_irradiance.map(v=>v||0)}}
+    // Open-Meteo: Wert gilt für die vorangehende Stunde → Stunde h-1
+    const hours={};
+    h.time.forEach((t,i)=>{const dt=new Date(t.replace("T"," ").replace(/-/g,"/"));const s=addD(dt,0);const hh=new Date(dt.getTime()-3600e3);const k=key(hh);(hours[k]=hours[k]||Array(24).fill(0))[hh.getHours()]=h.g[i]});
+    fc={sig:pvSig(),at:Date.now(),hours};
+    try{localStorage.setItem(KEY+"-fc",JSON.stringify(fc))}catch(e){}
+    renderPV();renderCal();
+  }catch(e){
+    $("pvStatus").textContent="Wetterdaten konnten nicht geladen werden. Bei fehlendem Internet einfach später erneut öffnen.";
+    if(fc&&fc.hours)renderPV(true);
+  }
+}
+function kwhHours(k){const g=fc.hours[k]||Array(24).fill(0);return g.map(v=>v/1000*st.pv.kwp*st.pv.pr)}
+function renderPV(stale){
+  if(!fc||!fc.hours)return;
+  fc.days={};const t=today(),list=[];
+  for(let i=0;i<7;i++){const d=addD(t,i),k=key(d);if(!fc.hours[k])continue;const kh=kwhHours(k);const sum=kh.reduce((a,b)=>a+b,0);fc.days[k]=sum;list.push([d,k,kh,sum])}
+  if(!list.length){$("pvStatus").textContent="Keine aktuellen Prognosedaten.";return}
+  const max=Math.max(...list.map(x=>x[3]),1),tot=list.reduce((a,x)=>a+x[3],0);
+  $("pvMeta").innerHTML=`<b>${tot.toFixed(0)} kWh</b> in 7 Tagen · ${esc(st.pv.name)} · ${String(st.pv.kwp).replace(".",",")} kWp`;
+  $("pvStatus").textContent=(stale?"Letzter Stand vom ":"Stand: ")+new Date(fc.at).toLocaleString("de-DE",{weekday:"short",hour:"2-digit",minute:"2-digit"})+" Uhr";
+  if(!selDay||!fc.hours[selDay])selDay=list[0][1];
+  $("pvList").innerHTML=list.map(([d,k,kh,sum])=>{
+    const c=shift(d),b=busy(d),thr=st.pv.kwp*0.1;let best=null,run=null;
+    for(let h=0;h<=24;h++){const ok=h<24&&!b.has(h)&&kh[h]>=thr;if(ok){run=run||{a:h,s:0};run.s+=kh[h];run.b=h+1}else if(run){if(!best||run.s>best.s)best=run;run=null}}
+    const w=best?`Frei + Sonne: ${best.a}–${best.b} Uhr (ca. ${best.s.toFixed(1).replace(".",",")} kWh)`:(sum<st.pv.kwp*0.5?"Wenig Sonne":"Sonne nur während der Arbeitszeit");
+    return `<button class="pvrow${k===selDay?" sel":""}" data-k="${k}"><span>${fmt(d)}</span><span class="badge" style="background:${BG[c]};color:${c==="N"||c==="U"?"#fff":"#14181f"}">${SHORT[c]||"–"}</span><span class="bar"><span style="width:${(sum/max*100).toFixed(1)}%"></span></span><span class="kwh">${sum.toFixed(1).replace(".",",")} kWh</span><span class="win">${w}</span></button>`;
+  }).join("");
+  const kh=kwhHours(selDay),b=busy(parse(selDay)),m=Math.max(...kh,0.01);
+  $("pvDetail").innerHTML=`<h3 style="font-size:20px;margin-top:14px">${fmt(parse(selDay))}: Ertrag pro Stunde</h3><div class="hours">${kh.map((v,h)=>`<div class="${b.has(h)?"busy":""}" title="${h}–${h+1} Uhr: ${v.toFixed(2).replace(".",",")} kWh"><span style="height:${(v/m*100).toFixed(1)}%"></span></div>`).join("")}</div><div class="hlab">${kh.map((v,h)=>`<span>${h}</span>`).join("")}</div>`;
+}
+$("pvList").addEventListener("click",e=>{const b=e.target.closest(".pvrow");if(b){selDay=b.dataset.k;renderPV()}});
+
+// Einstellungen
+function fillSet(){
+  $("pattern").value=st.pattern;$("start").value=st.start;
+  for(const c of["F","S","N"]){$(c+"0").value=st.times[c][0];$(c+"1").value=st.times[c][1]}
+  $("hol").checked=st.hol;$("showPV").checked=st.showPV;
+  $("kwp").value=st.pv.kwp;$("tilt").value=st.pv.tilt;$("az").value=st.pv.az;$("pr").value=st.pv.pr;
+  $("loc").textContent="Standort: "+st.pv.name+" ("+(+st.pv.lat).toFixed(3)+", "+(+st.pv.lon).toFixed(3)+")";
+  $("preset").value=[...$("preset").options].some(o=>o.value===st.pattern)?st.pattern:"";
+  $("pvSet").style.display=st.showPV?"":"none";
+  const s=parse(st.start);$("patPrev").textContent="Ab "+fmt(s)+": "+[...st.pattern].map((c,i)=>WD[(addD(s,i).getDay()+6)%7]+" "+(SHORT[c]||"frei")).join(" · ");
+}
+$("preset").onchange=e=>{if(e.target.value){st.pattern=e.target.value;save();renderAll()}};
+$("pattern").oninput=e=>{const v=e.target.value.toUpperCase().replace(/[^FSN\-]/g,"");if(v){st.pattern=v;save();renderTop();renderCal();$("preset").value="";const s=parse(st.start);$("patPrev").textContent="Ab "+fmt(s)+": "+[...v].map((c,i)=>WD[(addD(s,i).getDay()+6)%7]+" "+(SHORT[c]||"frei")).join(" · ")}};
+$("pattern").onchange=()=>fillSet();
+$("start").onchange=e=>{if(e.target.value){st.start=e.target.value;save();renderAll()}};
+for(const c of["F","S","N"])for(const i of[0,1])$(c+i).onchange=e=>{if(e.target.value){st.times[c][i]=e.target.value;save();renderAll()}};
+$("hol").onchange=e=>{st.hol=e.target.checked;save();renderAll()};
+$("showPV").onchange=e=>{st.showPV=e.target.checked;save();renderAll();loadPV()};
+const num=(id,f,min,max)=>$(id).onchange=e=>{const v=parseFloat(String(e.target.value).replace(",","."));if(!isNaN(v)){st.pv[f]=Math.min(max,Math.max(min,v));save();loadPV(true);fillSet()}};
+num("kwp","kwp",0.1,1000);num("tilt","tilt",0,90);num("pr","pr",0.5,1);
+$("az").onchange=e=>{st.pv.az=e.target.value;save();loadPV(true)};
+$("find").onclick=async()=>{
+  const q=$("place").value.trim();if(!q)return;$("res").innerHTML='<p class="small mute">Suche …</p>';
+  try{const r=await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=de&name="+encodeURIComponent(q));const j=await r.json();
+    const R=j.results||[];$("res").innerHTML=R.length?R.map((x,i)=>`<button data-i="${i}">${esc(x.name)}, ${esc(x.admin1||"")} ${esc(x.country_code||"")}</button>`).join(""):'<p class="small mute">Nichts gefunden.</p>';
+    $("res").onclick=e=>{const b=e.target.closest("button");if(!b)return;const x=R[b.dataset.i];st.pv.name=x.name;st.pv.lat=x.latitude;st.pv.lon=x.longitude;save();$("res").innerHTML="";fillSet();loadPV(true)};
+  }catch(e){$("res").innerHTML='<p class="small mute">Ortssuche nicht erreichbar (kein Internet?).</p>'}
+};
+$("place").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("find").click()}};
+$("geo").onclick=()=>{
+  if(!navigator.geolocation){$("loc").textContent="Standortabfrage wird hier nicht unterstützt.";return}
+  navigator.geolocation.getCurrentPosition(p=>{st.pv.lat=+p.coords.latitude.toFixed(4);st.pv.lon=+p.coords.longitude.toFixed(4);st.pv.name="Mein Standort";save();fillSet();loadPV(true)},()=>{$("loc").textContent="Standort nicht freigegeben oder hier gesperrt. Bitte Ort suchen."})
+};
+
+// Kalender-Export
+function ics(){
+  const t=today(),L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Schichtplan//DE","CALSCALE:GREGORIAN"];
+  const stamp=new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
+  const dt=(d,hm)=>key(d).replace(/-/g,"")+"T"+hm.replace(":","")+"00";
+  for(let i=0;i<365;i++){const d=addD(t,i),c=shift(d),tm=st.times[c];if(!tm)continue;
+    const end=toH(tm[1])<=toH(tm[0])?addD(d,1):d;
+    L.push("BEGIN:VEVENT","UID:"+key(d)+"-"+c+"@schichtplan","DTSTAMP:"+stamp,"DTSTART:"+dt(d,tm[0]),"DTEND:"+dt(end,tm[1]),"SUMMARY:"+NAMES[c],"END:VEVENT")}
+  L.push("END:VCALENDAR");return L.join("\r\n");
+}
+$("ics").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([ics()],{type:"text/calendar"}));a.download="schichtplan.ics";document.body.appendChild(a);a.click();a.remove();$("icsMsg").textContent="Falls kein Download startet: „Inhalt kopieren“ nutzen und als schichtplan.ics speichern.";};
+$("icsCopy").onclick=async()=>{try{await navigator.clipboard.writeText(ics());$("icsMsg").textContent="Kopiert."}catch(e){$("icsMsg").textContent="Kopieren nicht möglich."}};
+let resetArm=false;
+$("reset").onclick=e=>{if(!resetArm){resetArm=true;e.target.textContent="Wirklich? Nochmal tippen";setTimeout(()=>{resetArm=false;e.target.textContent="Alles zurücksetzen"},4000);return}
+  st=structuredClone(DEF);fc=null;save();try{localStorage.removeItem(KEY+"-fc")}catch(x){}resetArm=false;e.target.textContent="Alles zurücksetzen";renderAll();loadPV(true)};
+
+function renderAll(){$("pvsec").hidden=!st.showPV;renderTop();if(st.showPV&&fc&&fc.hours)renderPV(true);renderCal();fillSet()}
+renderAll();loadPV();
+}
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
